@@ -91,7 +91,7 @@ a.nl{color:var(--acc);text-decoration:underline dotted}
 <script>
 /* Die Firebase-Zugangsdaten stehen in der Datei config.js (einmal anlegen, bleibt bei Updates unberührt). */
 const CFG=window.CFG||{};
-const APP_V='3.2';
+const APP_V='3.3';
 
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -498,7 +498,19 @@ function tidyT(t){
 const normT=t=>fixCloze(String(t||'')).replace(/\{\{c\d+::(.*?)(?:::.*?)?\}\}/g,'$1').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const findDup=(front,skipId)=>{const n=normT(front);return n?liveCards().find(c=>c.id!==skipId&&normT(c.front)===n)||null:null};
 const TPL={ruling:'Gericht und Az.: \nSachverhalt: \nLeitsatz: \nBedeutung: ',case:'I. Tatbestand\nII. Rechtswidrigkeit\nIII. Schuld\nErgebnis: ',dispute:'Streitstand: \nMeinung A: \nMeinung B: \nRechtsprechung: \nStellungnahme: '};
-let draft=null;
+let draft=null,movingId='';
+const pickExcl=d=>{const m=M.decks.get(movingId);return !!m&&inSub(d.name,m.name)};
+function moveDeck(id){movingId=id;pickSheet(tid=>doMove(id,tid),'',2)}
+function pickNewFolder(){const pl=pickLoc;askName('Name des neuen Ordners','',v=>{const t=v.replace(/::/g,' ').trim();if(t){const pa=pl?M.decks.get(pl):null,n=pa?pa.name+'::'+t:t;if(liveDecks().some(d=>d.name===n))alert('Diesen Namen gibt es schon.');else{const d={id:uid(),name:n,folder:1};if(curSec())d.sec=curSec();setLocal('decks',d);persist('decks',d)}}pickMode=2;pickLoc=pl;drawPick(true)})}
+function doMove(id,tid){const d=M.decks.get(id);if(!d)return;const t=tid?M.decks.get(tid):null;
+ if(t&&inSub(t.name,d.name))return alert('Ein Ordner kann nicht in sich selbst verschoben werden.');
+ const leaf=d.name.split('::').pop(),n=t?t.name+'::'+leaf:leaf;if(n===d.name)return;
+ const sub=liveDecks().filter(x=>inSub(x.name,d.name)),old=d.name;
+ const clash=liveDecks().find(x=>!sub.includes(x)&&sub.some(z=>n+z.name.slice(old.length)===x.name));
+ if(clash)return alert('Dort gibt es schon einen Eintrag mit diesem Namen: '+clash.name.replace(/::/g,' › '));
+ sub.forEach(x=>{x.name=n+x.name.slice(old.length);persist('decks',x)});
+ if(t&&!t.folder&&!t.deleted){t.folder=1;persist('decks',t)}
+ rebuild();render()}
 document.addEventListener('input',e=>{const id=e.target&&e.target.id;if(['cf','cb','ctg','cn'].includes(id)){if(!draft||draft.k!==(editId||'new'))draft={k:editId||'new'};draft[id]=e.target.value}});
 document.addEventListener('change',e=>{if(e.target&&e.target.id==='ct'){if(!draft||draft.k!==(editId||'new'))draft={k:editId||'new'};draft.ct=e.target.value}});
 let spoke='',lastTab='learn',locs={cards:'',cases:''};
@@ -538,7 +550,7 @@ function askOK(){const v=$('#asknm').value;closeSheet();ASKCB(v)}
 function goLoc(id){loc=id;q='';cview='browse';render();scrollTo(0,0)}
 function mk(f){askName(f?'Name des Ordners':'Name des Stapels','',v=>{const t=v.replace(/::/g,' ').trim();if(!t)return;const pa=loc?M.decks.get(loc):null,n=pa?pa.name+'::'+t:t;if(liveDecks().some(d=>d.name===n))return alert('Diesen Namen gibt es schon.');const d={id:uid(),name:n};if(f)d.folder=1;if(curSec())d.sec=curSec();setLocal('decks',d);persist('decks',d);render()})}
 function addMenu(){const c=loc?M.decks.get(loc):null,it=[['📁 Neuer Ordner',()=>mk(1)],['🗂️ Neuer Stapel',()=>mk(0)]];if(c&&!c.folder)it.push(['📝 Neue Karte',()=>openForm('')]);sheet(c?c.name.split('::').pop():'Neu anlegen',it)}
-function rowMenu(id){const d=M.decks.get(id);if(d)sheet(d.name.split('::').pop(),[['✏️ Umbenennen',()=>renameDeck(id)],['🗑 Löschen',()=>deleteDeck(id)]])}
+function rowMenu(id){const d=M.decks.get(id);if(d)sheet(d.name.split('::').pop(),[['✏️ Umbenennen',()=>renameDeck(id)],['📂 Verschieben …',()=>moveDeck(id)],['🗑 Löschen',()=>deleteDeck(id)]])}
 function openForm(id){draft=null;editId=id||null;cview='form';formDeck=id?'':(loc&&M.decks.get(loc)&&!M.decks.get(loc).folder?loc:formDeck);render();scrollTo(0,0)}
 function closeForm(){draft=null;cview='browse';editId=null;render()}
 const TL={basic:'',cloze:'Lücke',steps:'Stufen',outline:'Gliederung',dispute:'Streit',case:'Fall',ruling:'Urteil'};
@@ -577,7 +589,7 @@ function pickSheet(cb,start,mode){pickCb=cb;pickMode=mode||0;const d=start&&star
 function pickGo(id){pickLoc=id;drawPick(false)}
 function pickDone(id){closeSheet();pickCb(id)}
 function drawPick(isNew){const dc=deckCounts(),p=pickLoc?M.decks.get(pickLoc):null;
-  const html=`<b>${pickMode?'Verschieben nach …':'Was möchtest du üben?'}</b><div class=crumbs>${crumbs(pickLoc,'pickGo')}</div>${pickMode?'':`<button class=b onclick="pickDone('${pickLoc||'all'}')">▶ ${p?'Alles in „'+esc(p.name.split('::').pop())+'“ ('+((dc[p.name]||{tot:0}).tot)+' Karten)':'Alle Karten'}</button>`}${!pickLoc&&!pickMode?`<button class="b g" onclick="pickDone('sec:std')">🗂️ Alle Karteikarten</button><button class="b g" onclick="pickDone('sec:cases')">⚖️ Alle Fälle und Rechtsprechung</button>`:''}<div class=list>${kids(pickLoc,pickMode?curSec():undefined).map(d=>{const f=isFolder(d),k=dc[d.name]||{tot:0,rev:0,neu:0};return `<div class=nr onclick="${f?`pickGo('${d.id}')`:`pickDone('${d.id}')`}"><span class=ic>${f?'📁':(d.sec==='cases'?'⚖️':'🗂️')}</span><span class=tx>${esc(d.name.split('::').pop())}<small>${k.tot} Karten · ${k.rev} fällig · ${k.neu} neu</small></span><span class=mute>${f?'›':''}</span></div>`}).join('')}</div><button class="b g" onclick="closeSheet()">Abbrechen</button>`;
+  const html=`<b>${pickMode?'Verschieben nach …':'Was möchtest du üben?'}</b><div class=crumbs>${crumbs(pickLoc,'pickGo')}</div>${pickMode===2?`<button class=b onclick="pickDone('${pickLoc}')">📥 Hierher verschieben${p?' (in „'+esc(p.name.split('::').pop())+'“)':' (oberste Ebene)'}</button><button class="b g" onclick="pickNewFolder()">＋ Neuen Ordner hier anlegen</button>`:pickMode?'':`<button class=b onclick="pickDone('${pickLoc||'all'}')">▶ ${p?'Alles in „'+esc(p.name.split('::').pop())+'“ ('+((dc[p.name]||{tot:0}).tot)+' Karten)':'Alle Karten'}</button>`}${!pickLoc&&!pickMode?`<button class="b g" onclick="pickDone('sec:std')">🗂️ Alle Karteikarten</button><button class="b g" onclick="pickDone('sec:cases')">⚖️ Alle Fälle und Rechtsprechung</button>`:''}<div class=list>${kids(pickLoc,pickMode?curSec():undefined).filter(d=>pickMode!==2||(isFolder(d)&&!pickExcl(d))).map(d=>{const f=isFolder(d),k=dc[d.name]||{tot:0,rev:0,neu:0};return `<div class=nr onclick="${f?`pickGo('${d.id}')`:`pickDone('${d.id}')`}"><span class=ic>${f?'📁':(d.sec==='cases'?'⚖️':'🗂️')}</span><span class=tx>${esc(d.name.split('::').pop())}<small>${k.tot} Karten · ${k.rev} fällig · ${k.neu} neu</small></span><span class=mute>${f?'›':''}</span></div>`}).join('')}</div><button class="b g" onclick="closeSheet()">Abbrechen</button>`;
   if(isNew||!$('#sheet'))openSheet(html);else $('#sheet .sh').innerHTML=html}
 function pickBtn(){const d=filter!=='all'?M.decks.get(filter):null,k=d?(deckCounts()[d.name]||{rev:0,neu:0}):null;return `<button class="b g pick" onclick="pickSheet(id=>{filter=id;render()},filter)"><span class=mute>Auswahl</span><b>${selLabel(filter)} ▾</b>${k?`<small>${k.rev} fällig · ${k.neu} neu</small>`:''}</button>`}
 function hint(){const t=$('#ct').value;$('#h').textContent={basic:'Normale Karte: Frage vorn, Antwort hinten. Formatierung: **fett**, *kursiv*.',cloze:'Lücken so schreiben: Der {{c1::Vorsatz}} umfasst Wissen und Wollen. Rückseite ist optional.',steps:'Hinten: ein Prüfungsschritt pro Zeile. Beim Lernen deckst du sie nacheinander auf.',outline:'Hinten: deine Gliederung, eine Zeile pro Punkt. Einrückung mit Leerzeichen; I., 1. und a) werden sonst automatisch eingerückt. Beim Lernen deckst du sie nacheinander auf.',dispute:'Hinten: ein Block pro Zeile, z. B. „Meinung A: …“. Der Teil vor dem Doppelpunkt wird als Überschrift gezeigt.',case:'Vorne: Sachverhalt mit Fallfrage. Hinten: deine Lösungsskizze, eine Zeile pro Schritt (Einrückung möglich). Beim Lernen deckst du sie Schritt für Schritt auf.',ruling:'Vorne: Stichwort oder Name der Entscheidung. Hinten: ein Block pro Zeile (Überschrift: Text). Beim Lernen deckst du sie Block für Block auf.'}[t];const cb=$('#cb');if(cb&&(!cb.value||Object.values(TPL).includes(cb.value)))cb.value=TPL[t]||''}
